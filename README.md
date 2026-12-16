@@ -84,3 +84,7 @@ Terminal 2:
 - npm run dev
 
 Open http://localhost:5173
+
+### Vercel browser-test project
+
+The separate `browser-ppws` Vercel project points at the test-only directory and is configured to skip automatic builds. The real PipeSentinel Vite build and the GitHub Actions Chromium checks remain enabled.
