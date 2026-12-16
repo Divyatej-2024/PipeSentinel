@@ -44,6 +44,7 @@ export default function App() {
 
   useEffect(() => {
     const socket = connectSocket();
+    if (!socket) return undefined;
     socket.on("soc:update", ({ payload }) => {
       setMetrics(payload.metrics);
       setTrend(payload.trend);
