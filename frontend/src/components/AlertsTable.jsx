@@ -6,8 +6,9 @@ export function AlertsTable({ alerts, onAcknowledge, onSelectIp }) {
   const sorted = [...alerts].sort((a, b) => priorityOrder[a.priority] - priorityOrder[b.priority]);
 
   return (
-    <div style={{ background: "#11202b", border: "1px solid #254257", borderRadius: 12, padding: 16 }}>
+    <div style={{ background: "#11202b", border: "1px solid #254257", borderRadius: 12, padding: 16, minWidth: 0 }}>
       <h3 style={{ marginTop: 0 }}>Live Alerts</h3>
+      <div style={{ overflowX: "auto" }}>
       <table style={{ width: "100%", borderCollapse: "collapse" }}>
         <thead>
           <tr>
@@ -31,6 +32,7 @@ export function AlertsTable({ alerts, onAcknowledge, onSelectIp }) {
           ))}
         </tbody>
       </table>
+      </div>
     </div>
   );
 }

@@ -2,7 +2,7 @@ import React from "react";
 
 export function FilterBar({ riskFilter, setRiskFilter, autoRefresh, setAutoRefresh, selectedIp }) {
   return (
-    <div style={{ display: "flex", gap: 10, alignItems: "center", marginBottom: 14 }}>
+    <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center", marginBottom: 14 }}>
       <label>Risk Filter:
         <select value={riskFilter} onChange={(e) => setRiskFilter(e.target.value)}>
           <option value="">All</option>

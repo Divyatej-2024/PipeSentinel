@@ -65,9 +65,11 @@ Backend (Render/Railway):
 - Set `INGESTION_API_KEY`, `CORS_ORIGIN`, and rate-limit envs.
 
 Frontend (Vercel):
-- Root directory: `frontend`
-- Build command: `npm run build`
-- Output directory: `dist`
+- Root directory: `frontend` (preferred); the repository root is also supported by the root `vercel.json`.
+- The checked-in Vercel configuration installs the locked frontend dependencies and builds only the Vite dashboard.
+- Build command: `npm run build` when the root is `frontend`; output directory: `dist`.
+- Never deploy `tests/browser` as an application. It contains CI tests, not a website. Verify the Vercel project root and disconnect a duplicate test-only project only after confirming it is unused.
+- An HTTPS API URL is required for a deployed dashboard; without it, the dashboard reports that the service is unavailable and does not contact localhost. Before connecting a real SOC API, enforce authentication/authorization and restrict the dashboard to authorized users. The long-lived backend and WebSocket worker are not Vercel frontend functions.
 - Env: `VITE_API_BASE_URL=https://<backend-host>`
 
 ## Local Run
@@ -82,3 +84,7 @@ Terminal 2:
 - npm run dev
 
 Open http://localhost:5173
+
+### Vercel browser-test project
+
+The separate `browser-ppws` Vercel project points at the test-only directory and is configured to skip automatic builds. The real PipeSentinel Vite build and the GitHub Actions Chromium checks remain enabled.

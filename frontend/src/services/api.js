@@ -1,6 +1,8 @@
-const API_BASE = import.meta.env.VITE_API_BASE_URL || "http://localhost:3000";
+const configuredBase = (import.meta.env.VITE_API_BASE_URL || "").trim().replace(/\/$/, "");
+const API_BASE = import.meta.env.DEV ? configuredBase || "http://localhost:3000" : /^https:\/\//i.test(configuredBase) ? configuredBase : "";
 
 const fetchJson = async (path, options = {}) => {
+  if (!API_BASE) throw new Error('SOC API not configured');
   const res = await fetch(`${API_BASE}${path}`, options);
   if (!res.ok) throw new Error(`Request failed: ${res.status}`);
   return res.json();
