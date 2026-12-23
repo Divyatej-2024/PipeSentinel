@@ -1,0 +1,11 @@
+Dec 22 02:11:01 web-01 sshd[4101]: Failed password for invalid user admin from 203.0.113.99 port 51101 ssh2
+Dec 22 02:11:04 web-01 sshd[4103]: Failed password for invalid user oracle from 203.0.113.99 port 51102 ssh2
+Dec 22 02:11:07 web-01 sshd[4105]: Failed password for root from 203.0.113.99 port 51103 ssh2
+Dec 22 02:11:10 web-01 sshd[4107]: Failed password for invalid user test from 203.0.113.99 port 51104 ssh2
+Dec 22 02:11:13 web-01 sshd[4109]: Failed password for deploy from 203.0.113.99 port 51105 ssh2
+Dec 22 02:11:16 web-01 sshd[4109]: message repeated 5 times: [ Failed password for deploy from 203.0.113.99 port 51105 ssh2]
+Dec 22 02:12:02 web-01 sshd[4111]: Accepted password for deploy from 203.0.113.99 port 51106 ssh2
+Dec 22 02:12:03 web-01 sshd[4111]: pam_unix(sshd:session): session opened for user deploy(uid=1001) by (uid=0)
+Dec 22 02:14:40 web-01 useradd[4150]: new user: name=svc-cache, UID=1002, GID=1002, home=/home/svc-cache, shell=/bin/bash, from=/dev/pts/0
+Dec 22 08:30:12 web-01 sshd[4310]: Accepted publickey for asha from 192.0.2.20 port 40022 ssh2: ED25519 SHA256:EXAMPLE
+Dec 22 08:31:00 web-01 CRON[4321]: pam_unix(cron:session): session opened for user root(uid=0) by (uid=0)

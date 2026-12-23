@@ -1,90 +1,127 @@
 # PipeSentinel
 
-## Architecture Diagram
+A small security operations console. It reads login, firewall and sensor events, applies detection rules mapped to MITRE ATT&CK, and links related alerts into incidents, and gives an analyst one place to investigate, record a decision and export a report.
 
-[External Sensors/CI Hooks]
-    -> HTTPS POST /api/ingest (API key + validation + rate limit)
-        -> Ingestion Service
-            -> Detection Service (brute force, port scanning, behavior anomaly)
-            -> Scoring Service (weights + time decay + risk level)
-            -> PostgreSQL (events, assets, alerts)
-            -> Analytics Service (metrics/trends/breakdown/top assets)
-            -> Socket.IO Broadcast (soc:update)
-                -> React SOC Dashboard (multi-client live sync)
+It is a learning and portfolio project. It is not a replacement for a SIEM and has not been used to protect a real network.
 
-[Background Worker]
-    -> synthetic event generation loop
-    -> uses same ingestion pipeline and persistence
+## Try it
 
-## Data Flow
+```sh
+cd frontend
+npm ci
+npm run dev
+```
 
-1. Incoming event is authenticated and validated.
-2. Event is processed through detection and scoring.
-3. Event and related alerts are persisted in PostgreSQL.
-4. Aggregated analytics are recalculated through SQL queries.
-5. Socket layer broadcasts delta updates to connected clients.
-6. Dashboard merges live updates and periodic API refreshes.
+Open http://localhost:5173. With no server running, the whole console works in the browser on made-up data. A good first exercise: seven alerts are urgent, and one of them is a false positive. Find it, and explain why.
 
-## Core Endpoints
+You can also import your own Linux or Windows log. In demo mode they stay in the browser tab.
 
-- GET /health
-- GET /api/metrics
-- GET /api/alerts
-- GET /api/events/trend
-- GET /api/threats/breakdown
-- GET /api/assets/top-risks
-- POST /api/alerts/:id/acknowledge
-- POST /api/ingest
+## What it detects
 
-## Environment Variables
+| Rule | Fires when | ATT&CK |
+| --- | --- | --- |
+| PS-001 Brute force login | 6+ failures for one account, one source to one asset, in 10 minutes | T1110.001 |
+| PS-002 Password spraying | 5+ usernames from one source in 10 minutes | T1110.003 |
+| PS-003 Login after repeated failures | A success after 5+ failures in 15 minutes | T1078 |
+| PS-004 Port scan | 12+ different ports from one source in 5 minutes | T1046 |
+| PS-005 Malware download | The sensor reports one | T1105 |
+| PS-006 Local account created | Any new local account | T1136.001 |
+| PS-007 Suspicious traffic cluster | 4+ events in 5 minutes | T1071 |
+| PS-008 Anomalous login | The sensor reports one | T1078 |
+| PS-009 Security log cleared | Any clearing of the security log | T1070.001 |
+| PS-010 Account given administrator rights | Any account added to administrators or sudo | T1098 |
 
-Backend:
-- PORT=3000
-- NODE_ENV=development
-- DATABASE_URL=postgres://user:pass@host:5432/pipesentinel
-- INGESTION_API_KEY=replace-with-secure-key
-- CORS_ORIGIN=http://localhost:5173
-- RATE_LIMIT_WINDOW_MS=60000
-- RATE_LIMIT_MAX=120
-- WORKER_INTERVAL_MS=5000
+The thresholds are starting points, not tuned values. Rules are in `frontend/src/engine/rules.js`.
 
-Frontend:
-- VITE_API_BASE_URL=http://localhost:3000
+## How it works
 
-## Database Setup
+```
+sensor events ─┐
+               ├─> check and clean ─> rules ─> group into alerts ─> score ─> console
+log import ────┘                                      │
+                                                      └─> memory or PostgreSQL
+```
 
-Run SQL scripts in order:
-1. db/schema.sql
-2. db/seed.sql
+- **One engine, two places.** `frontend/src/engine` has no network or storage code, so the server and the browser demo run the same rules.
+- **Grouping.** Repeated activity updates one alert instead of raising hundreds.
+- **Event time.** Rules use when an event happened, not when it arrived, so an old log gives the same result as live data.
+- **Incidents.** Alerts that share a source and are close in time are linked into one timeline. Alerts with no source, such as a new account, are linked by asset. Different sources are never merged.
+- **Approved sources.** A known scanner can be silenced for one noisy rule, with a reason and an end date of 90 days at most. Rules that point to a break-in cannot be silenced.
+- **Explained scores.** Each score lists the points that make it up.
+- **Decisions stick.** Closing an alert needs a verdict, and evidence already reviewed cannot raise it again.
+
+## Import a Windows log
+
+In Event Viewer, open the Security log and choose "Save all events as", then XML. Or run this in an administrator Command Prompt:
+
+```
+wevtutil qe Security /f:xml /c:5000 /rd:true > security.xml
+```
+
+It reads events 4624 and 4625 (remote logins), 4720 (new account), 4732 (added to Administrators) and 1102 (log cleared). A log holds real names and addresses, so only import one you are allowed to use.
+
+## Run the server
+
+Needs Node.js 22.12 or newer.
+
+```sh
+npm ci
+npm ci --prefix frontend
+npm run frontend:build
+cp .env.example .env
+npm start
+```
+
+Open http://localhost:3000. Set `DATABASE_URL` to keep data in PostgreSQL; the tables are created at start-up.
+
+Send an event:
+
+```sh
+curl -X POST http://localhost:3000/api/ingest \
+  -H "content-type: application/json" -H "x-api-key: $INGESTION_API_KEY" \
+  -d '{"sourceIp":"203.0.113.5","assetId":"web-01","eventType":"failed_login","user":"root"}'
+```
+
+| Endpoint | Access | Purpose |
+| --- | --- | --- |
+| `GET /health` | Open | Is the server and its storage working |
+| `POST /api/ingest` | `x-api-key` | One event, or up to 1,000 in `events` |
+| `GET /api/snapshot` | Analyst token | Counts, alerts and trend |
+| `GET /api/rules` | Analyst token | Rule descriptions |
+| `POST /api/logs` | Analyst token | Import a log as `text/plain` |
+| `GET /api/alerts/:id` | Analyst token | One alert |
+| `PATCH /api/alerts/:id` | Analyst token | Change `status`, `verdict` or add a `note` |
+| `GET /api/alerts/:id/report` | Analyst token | Alert report in Markdown |
+| `POST /api/alerts/:id/approve` | Analyst token | Approve the source, with `reason` and `days` |
+| `DELETE /api/approvals/:id` | Analyst token | End an approval |
+| `GET /api/incidents/:id/report` | Analyst token | Incident report in Markdown |
+| `POST /api/incidents/:id/close` | Analyst token | Close every waiting alert, with `verdict` and `note` |
+
+The analyst token is sent as `Authorization: Bearer <token>`.
 
 ## Deploy
 
-Backend (Render/Railway):
-- Deploy root service with `npm start`.
-- Provision PostgreSQL and set `DATABASE_URL`.
-- Set `INGESTION_API_KEY`, `CORS_ORIGIN`, and rate-limit envs.
+- **Demo only (Vercel):** use `frontend` as the root directory. No settings are needed.
+- **With a server:** run `npm start` on a host with Node.js, set `NODE_ENV=production`, both secrets and `DATABASE_URL`. The server also serves the built dashboard. To host the dashboard elsewhere, build it with `VITE_API_BASE_URL` and set `CORS_ORIGIN`.
 
-Frontend (Vercel):
-- Root directory: `frontend` (preferred); the repository root is also supported by the root `vercel.json`.
-- The checked-in Vercel configuration installs the locked frontend dependencies and builds only the Vite dashboard.
-- Build command: `npm run build` when the root is `frontend`; output directory: `dist`.
-- Never deploy `tests/browser` as an application. It contains CI tests, not a website. Verify the Vercel project root and disconnect a duplicate test-only project only after confirming it is unused.
-- An HTTPS API URL is required for a deployed dashboard; without it, the dashboard reports that the service is unavailable and does not contact localhost. Before connecting a real SOC API, enforce authentication/authorization and restrict the dashboard to authorized users. The long-lived backend and WebSocket worker are not Vercel frontend functions.
-- Env: `VITE_API_BASE_URL=https://<backend-host>`
+## Tests
 
-## Local Run
+```sh
+npm test
+npm run frontend:build
+npm --prefix frontend run preview -- --port 4173 &
+pip install -r tests/browser/requirements.txt && playwright install chromium
+pytest tests/browser
+```
 
-Terminal 1:
-- npm install
-- npm start
+Set `TEST_DATABASE_URL` to an empty database to include the PostgreSQL test. GitHub Actions runs everything.
 
-Terminal 2:
-- cd frontend
-- npm install
-- npm run dev
+## Limits
 
-Open http://localhost:5173
-
-### Vercel browser-test project
-
-The separate `browser-ppws` Vercel project points at the test-only directory and is configured to skip automatic builds. The real PipeSentinel Vite build and the GitHub Actions Chromium checks remain enabled.
+- All analysts share one token, so the history shows what was done and when, but not by whom.
+- Run one server at a time. Rule windows are held in memory.
+- It holds the latest 20,000 events and 2,000 alerts. Older rows stay in PostgreSQL but are not shown, and nothing deletes them.
+- Each rule looks at up to 500 recent events per source or asset.
+- Linking is a lead, not proof. An attacker who changes address shows up as separate activity.
+- Approvals cover single addresses, not ranges.
+- Log import covers OpenSSH, `useradd`, `usermod` and UFW lines, and the Windows events listed above. The rest is counted and skipped. The Windows reader is tested on made-up samples, not yet on a real export.
