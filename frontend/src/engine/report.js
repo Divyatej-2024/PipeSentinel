@@ -4,6 +4,7 @@ import { formatMeasure } from "./soc.js";
 const when = (ms) => new Date(ms).toISOString().replace("T", " ").replace(/\.\d+Z$/, " UTC");
 // Log content is attacker controlled, so it only ever appears inside code spans.
 const code = (value) => `\`${String(value ?? "none").replace(/[`|\r\n]/g, " ")}\``;
+const signed = (entry) => (entry.by ? `, ${code(entry.by)}` : "");
 const label = (value) => value.replaceAll("_", " ");
 
 export const buildReport = (alert, rule) => {
@@ -35,11 +36,11 @@ export const buildReport = (alert, rule) => {
     lines.push(`| ${when(e.time)} | ${label(e.eventType)} | ${code(e.sourceIp)} | ${code(e.assetId)} | ${code(e.user)} | ${e.port ?? ""} |`);
   }
   lines.push("", "## Analyst notes", "");
-  if (alert.notes.length) for (const n of alert.notes) lines.push(`- ${when(n.at)}: ${n.text.replace(/\s*\n\s*/g, " ")}`);
+  if (alert.notes.length) for (const n of alert.notes) lines.push(`- ${when(n.at)}${signed(n)}: ${n.text.replace(/\s*\n\s*/g, " ")}`);
   else lines.push("No notes yet.");
   lines.push("", "## Recommended response", "", ...rule.response.map((s) => `- [ ] ${s}`));
   lines.push("", "## Possible false positive", "", rule.falsePositives);
-  lines.push("", "## Audit trail", "", ...alert.history.map((h) => `- ${when(h.at)}: ${h.action}`), "");
+  lines.push("", "## Audit trail", "", ...alert.history.map((h) => `- ${when(h.at)}${signed(h)}: ${h.action}`), "");
   return lines.join("\n");
 };
 
@@ -79,7 +80,7 @@ export const buildIncidentReport = (incident, alerts, rules) => {
     "",
     "## Analyst notes",
     "",
-    ...(uniqueNotes.length ? uniqueNotes.map((n) => `- ${when(n.at)}: ${n.text.replace(/\s*\n\s*/g, " ")}`) : ["No notes yet."]),
+    ...(uniqueNotes.length ? uniqueNotes.map((n) => `- ${when(n.at)}${signed(n)}: ${n.text.replace(/\s*\n\s*/g, " ")}`) : ["No notes yet."]),
     "",
     "## Recommended response",
     "",

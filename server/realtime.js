@@ -1,15 +1,15 @@
 const { Server } = require("socket.io");
-const { sameSecret } = require("./security");
+const { identify } = require("./security");
 
 const MIN_GAP_MS = 500;
 
 // Clients are only told that something changed. They fetch the data themselves,
 // so the socket never carries alert content.
-const attachRealtime = (httpServer, { config, service }) => {
+const attachRealtime = (httpServer, { config, service, accounts }) => {
   const io = new Server(httpServer, { cors: config.corsOrigin ? { origin: config.corsOrigin } : undefined });
 
   io.use((socket, next) => {
-    if (!config.analystToken || sameSecret(socket.handshake.auth?.token, config.analystToken)) return next();
+    if (identify({ token: socket.handshake.auth?.token, config, accounts })) return next();
     return next(new Error("Sign in to continue"));
   });
 

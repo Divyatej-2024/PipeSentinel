@@ -8,7 +8,7 @@ const FILTERS = [
 ];
 const PAGE = 50;
 
-export function AlertQueue({ alerts, selectedId, onSelect }) {
+export function AlertQueue({ alerts, fresh, selectedId, onSelect }) {
   const [filter, setFilter] = useState("active");
   const [search, setSearch] = useState("");
   const [limit, setLimit] = useState(PAGE);
@@ -35,7 +35,7 @@ export function AlertQueue({ alerts, selectedId, onSelect }) {
       </label>
       <ol>
         {matching.slice(0, limit).map((a) => (
-          <li key={a.id}>
+          <li key={a.id} className={fresh.has(a.id) ? "fresh" : undefined}>
             <button type="button" className={`row ${a.severity}`} aria-current={a.id === selectedId} onClick={() => onSelect(a.id)}>
               <span className="score">{a.score}</span>
               <span className="row-main">

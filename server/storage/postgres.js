@@ -71,6 +71,13 @@ const postgresStorage = async ({ databaseUrl, databaseSsl, databaseCa, productio
       }
     },
 
+    loadUsers: async () => (await pool.query("SELECT data FROM soc_users ORDER BY username")).rows.map((r) => r.data),
+    saveUser: (user) =>
+      pool.query(
+        "INSERT INTO soc_users (username, data) VALUES ($1, $2) ON CONFLICT (username) DO UPDATE SET data = EXCLUDED.data",
+        [user.username, JSON.stringify(user)],
+      ),
+
     check: () => pool.query("SELECT 1"),
     close: () => pool.end(),
   };

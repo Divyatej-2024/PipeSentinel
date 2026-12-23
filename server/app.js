@@ -2,13 +2,14 @@ const path = require("node:path");
 const express = require("express");
 const cors = require("cors");
 const { TriageError, describeRules } = require("../frontend/src/engine/index.js");
-const { requireApiKey, requireAnalyst, securityHeaders, rateLimiter } = require("./security");
+const { requireApiKey, requireAnalyst, requireAdmin, identify, bearer, securityHeaders, rateLimiter } = require("./security");
+const { AccountError } = require("./accounts");
 const { logger } = require("./logger");
 
 const DIST = path.join(__dirname, "../frontend/dist");
 const MAX_BATCH = 1_000;
 
-const buildApp = ({ config, service }) => {
+const buildApp = ({ config, service, accounts }) => {
   const app = express();
   app.disable("x-powered-by");
   app.set("trust proxy", config.trustProxy);
@@ -39,7 +40,33 @@ const buildApp = ({ config, service }) => {
     return res.status(201).json(summary);
   });
 
-  api.use(requireAnalyst(config.analystToken));
+  const body = express.json({ limit: "16kb" });
+  api.get("/session", (req, res) => {
+    const user = identify({ token: bearer(req), config, accounts });
+    res.json({ accounts: accounts.any(), user });
+  });
+  api.post("/session", rateLimiter({ max: config.signInMax, windowMs: 60_000 }), body, async (req, res) => {
+    const session = await accounts.signIn(req.body ?? {});
+    return session ? res.status(201).json(session) : res.status(401).json({ error: "That username and password don't match" });
+  });
+
+  api.use(requireAnalyst({ config, accounts }));
+  api.delete("/session", (req, res) => {
+    accounts.signOut(bearer(req));
+    res.status(204).end();
+  });
+  api.post("/session/password", rateLimiter({ max: config.signInMax, windowMs: 60_000 }), body, async (req, res) => {
+    const { current, password } = req.body ?? {};
+    await accounts.changePassword(req.user.username, { current, password }, bearer(req));
+    res.status(204).end();
+  });
+  api.get("/users", requireAdmin, (req, res) => res.json(accounts.list()));
+  api.post("/users", requireAdmin, body, async (req, res) => res.status(201).json(await accounts.create(req.body ?? {})));
+  api.patch("/users/:username", requireAdmin, body, async (req, res) => {
+    const user = await accounts.update(req.params.username, req.body ?? {});
+    return user ? res.json(user) : res.status(404).json({ error: "Account not found" });
+  });
+
   api.get("/snapshot", (req, res) => res.json(service.snapshot()));
   api.get("/rules", (req, res) => res.json(describeRules()));
 
@@ -63,7 +90,7 @@ const buildApp = ({ config, service }) => {
   });
   api.patch("/alerts/:id", express.json({ limit: "16kb" }), async (req, res) => {
     const { status, verdict, note } = req.body ?? {};
-    const { key, eventIds, ...alert } = await service.triage(req.alertId, { status, verdict, note });
+    const { key, eventIds, ...alert } = await service.triage(req.alertId, { status, verdict, note }, req.user.name);
     res.json(alert);
   });
   api.get("/alerts/:id/report", (req, res) => {
@@ -71,7 +98,7 @@ const buildApp = ({ config, service }) => {
   });
   api.post("/alerts/:id/approve", express.json({ limit: "16kb" }), async (req, res) => {
     const { reason, days } = req.body ?? {};
-    res.status(201).json(await service.approve(req.alertId, { reason, days }));
+    res.status(201).json(await service.approve(req.alertId, { reason, days }, req.user.name));
   });
   api.delete("/approvals/:approval", async (req, res) => {
     const revoked = await service.revoke(req.params.approval);
@@ -84,7 +111,7 @@ const buildApp = ({ config, service }) => {
   });
   api.post("/incidents/:incident/close", express.json({ limit: "16kb" }), async (req, res) => {
     const { verdict, note } = req.body ?? {};
-    const result = await service.closeIncident(req.incidentId, { verdict, note });
+    const result = await service.closeIncident(req.incidentId, { verdict, note }, req.user.name);
     return result ? res.json(result) : res.status(404).json({ error: "Incident not found" });
   });
   api.get("/incidents/:incident/report", (req, res) => {
@@ -100,7 +127,7 @@ const buildApp = ({ config, service }) => {
 
   // Express recognises an error handler by its four arguments.
   app.use((error, req, res, next) => {
-    if (error instanceof TriageError) return res.status(400).json({ error: error.message });
+    if (error instanceof TriageError || error instanceof AccountError) return res.status(400).json({ error: error.message });
     if (error.status >= 400 && error.status < 500) return res.status(error.status).json({ error: "The request could not be read" });
     logger.error("Request failed", { path: req.path, reason: error.message });
     return res.status(500).json({ error: "Something went wrong on the server" });

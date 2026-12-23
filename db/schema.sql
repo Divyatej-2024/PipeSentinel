@@ -20,3 +20,9 @@ CREATE TABLE IF NOT EXISTS soc_approvals (
   id TEXT PRIMARY KEY,
   data JSONB NOT NULL
 );
+
+-- Added in 2.2. Passwords are stored as salted scrypt hashes inside data.
+CREATE TABLE IF NOT EXISTS soc_users (
+  username TEXT PRIMARY KEY,
+  data JSONB NOT NULL
+);

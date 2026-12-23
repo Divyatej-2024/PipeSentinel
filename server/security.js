@@ -7,10 +7,23 @@ const sameSecret = (given, expected) => crypto.timingSafeEqual(digest(given ?? "
 const requireApiKey = (expected) => (req, res, next) =>
   !expected || sameSecret(req.get("x-api-key"), expected) ? next() : res.status(401).json({ error: "Invalid API key" });
 
-const requireAnalyst = (expected) => (req, res, next) => {
-  const token = /^Bearer (.+)$/.exec(req.get("authorization") || "")?.[1];
-  return !expected || sameSecret(token, expected) ? next() : res.status(401).json({ error: "Sign in to continue" });
+/** Works out who is calling: a signed-in analyst, a script using the analyst token, or nobody. */
+const identify = ({ token, config, accounts }) => {
+  if (config.analystToken && token && sameSecret(token, config.analystToken)) return { username: "api-token", name: "API token", role: "admin" };
+  const user = accounts.find(token);
+  if (user) return user;
+  // With no token and no accounts the server only listens on this computer (see config.js).
+  return !config.analystToken && !accounts.any() ? { username: "local", name: "Local user", role: "admin" } : null;
 };
+
+const bearer = (req) => /^Bearer (.+)$/.exec(req.get("authorization") || "")?.[1];
+
+const requireAnalyst = (context) => (req, res, next) => {
+  req.user = identify({ token: bearer(req), ...context });
+  return req.user ? next() : res.status(401).json({ error: "Sign in to continue" });
+};
+
+const requireAdmin = (req, res, next) => (req.user.role === "admin" ? next() : res.status(403).json({ error: "Only an administrator can do that" }));
 
 const securityHeaders = (req, res, next) => {
   res.set({
@@ -38,4 +51,4 @@ const rateLimiter = ({ max, windowMs }) => {
   };
 };
 
-module.exports = { sameSecret, requireApiKey, requireAnalyst, securityHeaders, rateLimiter };
+module.exports = { sameSecret, requireApiKey, identify, bearer, requireAnalyst, requireAdmin, securityHeaders, rateLimiter };

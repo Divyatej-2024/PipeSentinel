@@ -1,4 +1,4 @@
-import { origin, plural, time } from "../format.js";
+import { origin, plural, time as minutes, timeSeconds } from "../format.js";
 
 const MAX_LANES = 6;
 const RANK = { critical: 3, high: 2, medium: 1, low: 0 };
@@ -6,7 +6,10 @@ const RANK = { critical: 3, high: 2, medium: 1, low: 0 };
 // One lane per source, so the order of an attack reads from left to right.
 export function AttackTimeline({ data, selectedId, onSelect }) {
   const start = data.trend[0].time;
-  const end = Math.max(data.generatedAt, start + 1);
+  // A drill covers a few minutes, so its labels need seconds.
+  const time = data.drill ? timeSeconds : minutes;
+  // The axis ends where the last event bar ends, so bars and alerts line up.
+  const end = data.trend.at(-1).time + (data.trend[1].time - start);
   const position = (ms) => (100 * (Math.min(end, Math.max(start, ms)) - start)) / (end - start);
 
   const lanes = new Map();
@@ -25,7 +28,7 @@ export function AttackTimeline({ data, selectedId, onSelect }) {
 
   return (
     <section className="timeline" aria-labelledby="timeline-title">
-      <h2 id="timeline-title">Last two hours, by source</h2>
+      <h2 id="timeline-title">{data.drill ? "This drill, by source" : "Last two hours, by source"}</h2>
       <div className="lanes">
         {shown.map(({ name, alerts }) => (
           <div className="lane" key={name}>
@@ -52,10 +55,10 @@ export function AttackTimeline({ data, selectedId, onSelect }) {
             </div>
           </div>
         ))}
-        {!shown.length && <p className="empty">No alerts in the last two hours.</p>}
+        {!shown.length && <p className="empty">{data.drill ? "No alerts yet." : "No alerts in the last two hours."}</p>}
         <div className="lane">
           <span className="lane-name">All events</span>
-          <div className="volume" role="img" aria-label={`Events every five minutes, peaking at ${peak}`}>
+          <div className="volume" role="img" aria-label={`Events over time, peaking at ${peak}`}>
             {data.trend.map((b) => <i key={b.time} style={{ height: `${(100 * b.count) / peak}%` }} title={`${time(b.time)}: ${plural(b.count, "event")}`} />)}
           </div>
         </div>

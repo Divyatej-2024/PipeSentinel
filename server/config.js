@@ -21,6 +21,7 @@ const loadConfig = (env) => {
     corsOrigin: env.CORS_ORIGIN || "",
     rateLimitMax: number(env.RATE_LIMIT_MAX, 240),
     rateLimitWindowMs: number(env.RATE_LIMIT_WINDOW_MS, 60_000),
+    signInMax: number(env.SIGN_IN_MAX, 10),
     trustProxy: Number(env.TRUST_PROXY || 0),
     demoData: env.DEMO_DATA === "true",
   };

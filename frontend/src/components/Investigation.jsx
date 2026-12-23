@@ -10,7 +10,7 @@ const VERDICTS = [
   ["benign", "Expected activity"],
 ];
 
-export function Investigation({ alert, rule, related, onTriage, onApprove, onSelect, getReport }) {
+export function Investigation({ alert, next, rule, related, onTriage, onApprove, onSelect, getReport }) {
   const [note, setNote] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
@@ -115,17 +115,18 @@ export function Investigation({ alert, rule, related, onTriage, onApprove, onSel
         <button type="button" disabled={busy || !note.trim()} onClick={() => change({}, "Note saved")}>Save note only</button>
       </div>
       <p className="status" role="status">{message}</p>
+      {alert.status === "closed" && next && <button type="button" className="primary" onClick={() => onSelect(next.id)}>Next alert: {next.name.toLowerCase()}</button>}
 
       {rule?.canApprove && alert.sourceIp && alert.status !== "closed" && (
         <ApproveForm alert={alert} rule={rule} busy={busy} onApprove={(terms) => run(() => onApprove(alert.id, terms), "Source approved and alert closed")} />
       )}
 
       {alert.notes.length > 0 && (
-        <ul className="notes">{alert.notes.map((n, i) => <li key={i}><time>{dateTime(n.at)}</time> {n.text}</li>)}</ul>
+        <ul className="notes">{alert.notes.map((n, i) => <li key={i}><time>{dateTime(n.at)}{n.by && `, ${n.by}`}</time> {n.text}</li>)}</ul>
       )}
       <details>
         <summary>History</summary>
-        <ul className="notes">{alert.history.map((h, i) => <li key={i}><time>{dateTime(h.at)}</time> {h.action}</li>)}</ul>
+        <ul className="notes">{alert.history.map((h, i) => <li key={i}><time>{dateTime(h.at)}{h.by && `, ${h.by}`}</time> {h.action}</li>)}</ul>
       </details>
       <div className="actions">
         <button type="button" disabled={busy} onClick={copyReport}>Copy alert report</button>
