@@ -5,6 +5,8 @@ import { plural } from "./format.js";
 import { AttackTimeline } from "./components/AttackTimeline.jsx";
 import { AlertQueue } from "./components/AlertQueue.jsx";
 import { Investigation } from "./components/Investigation.jsx";
+import { Incidents } from "./components/Incidents.jsx";
+import { ApprovedSources } from "./components/ApprovedSources.jsx";
 import { LogImport } from "./components/LogImport.jsx";
 import { RuleTable } from "./components/RuleTable.jsx";
 import { SignIn } from "./components/SignIn.jsx";
@@ -82,10 +84,14 @@ export default function App() {
     // On a narrow screen the investigation sits below the list, so bring it into view.
     if (window.matchMedia("(max-width: 899px)").matches) investigation.current?.scrollIntoView({ block: "start" });
   };
-  const triage = async (id, change) => {
-    await source.triage(id, change);
-    setSelectedId(id);
+  const act = (action) => async (id, change) => {
+    await action(id, change);
     await refresh();
+  };
+  // Closing an alert moves it down the list, so keep it selected.
+  const actOnAlert = (action) => (id, change) => {
+    setSelectedId(id);
+    return act(action)(id, change);
   };
 
   return (
@@ -111,17 +117,19 @@ export default function App() {
           </p>
         </div>
         <AttackTimeline data={data} selectedId={selected?.id} onSelect={select} />
+        <Incidents incidents={data.incidents} selectedId={selected?.id} onSelect={select} onClose={act(source.closeIncident)} getReport={source.incidentReport} />
         <div className="workspace">
           <AlertQueue alerts={data.alerts} selectedId={selected?.id} onSelect={select} />
           <div ref={investigation} className="investigation-slot">
             {selected ? (
-              <Investigation key={selected.id} alert={selected} rule={rules.find((r) => r.id === selected.ruleId)} related={data.alerts.filter((a) => a.id !== selected.id && a.assets.some((x) => selected.assets.includes(x)))} onTriage={triage} onSelect={select} getReport={source.report} />
+              <Investigation key={selected.id} alert={selected} rule={rules.find((r) => r.id === selected.ruleId)} related={data.alerts.filter((a) => a.id !== selected.id && a.assets.some((x) => selected.assets.includes(x)))} onTriage={actOnAlert(source.triage)} onApprove={actOnAlert(source.approve)} onSelect={select} getReport={source.report} />
             ) : (
               <p className="empty">Nothing to investigate. Import a log below to check it against the rules.</p>
             )}
           </div>
         </div>
         <LogImport onImport={source.importLog} onDone={async (result) => { await refresh(); if (result.alertIds.length) setSelectedId(result.alertIds[0]); }} local={source.kind === "demo"} />
+        <ApprovedSources approvals={data.approvals} onRevoke={act(source.revoke)} />
         <RuleTable rules={rules} alerts={data.alerts} />
       </main>
     </>

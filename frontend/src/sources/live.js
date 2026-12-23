@@ -15,6 +15,8 @@ export const createLiveSource = (base) => {
   };
   const json = async (...args) => (await request(...args)).json();
 
+  const send = (method, path, body) => json(path, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+
   return {
     kind: "live",
     signIn: (value) => {
@@ -22,8 +24,11 @@ export const createLiveSource = (base) => {
     },
     snapshot: () => json("/snapshot"),
     rules: () => json("/rules"),
-    triage: (id, change) =>
-      json(`/alerts/${id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(change) }),
+    triage: (id, change) => send("PATCH", `/alerts/${id}`, change),
+    approve: (id, terms) => send("POST", `/alerts/${id}/approve`, terms),
+    revoke: (id) => json(`/approvals/${encodeURIComponent(id)}`, { method: "DELETE" }),
+    closeIncident: (id, change) => send("POST", `/incidents/${id}/close`, change),
+    incidentReport: async (id) => (await request(`/incidents/${id}/report`)).text(),
     importLog: (content) => json("/logs", { method: "POST", headers: { "content-type": "text/plain" }, body: content }),
     report: async (id) => (await request(`/alerts/${id}/report`)).text(),
     subscribe(fn) {

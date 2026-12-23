@@ -102,3 +102,34 @@ test("the rate limit applies", async (t) => {
   for (let i = 0; i < 4; i += 1) codes.push((await call("/api/rules", { headers: analyst })).status);
   assert.deepEqual(codes, [200, 200, 200, 429]);
 });
+
+test("incidents and approvals work over the API and need the analyst token", async (t) => {
+  const call = await start(t);
+  const at = (eventType, extra) => event({ eventType, ...extra });
+  const ports = Array.from({ length: 12 }, (_, i) => at("port_scan", { sourceIp: "198.51.100.9", port: i + 1 }));
+  const events = [at("malware_download"), at("anomalous_login"), ...ports];
+  await call("/api/ingest", { method: "POST", json: { events }, headers: { "x-api-key": KEY } });
+  const snapshot = async () => (await call("/api/snapshot", { headers: analyst })).json();
+  const before = await snapshot();
+  const incident = before.incidents[0].id;
+  const scan = before.alerts.find((a) => a.ruleId === "PS-004").id;
+
+  assert.equal((await call(`/api/incidents/${incident}/report`)).status, 401);
+  assert.equal((await call(`/api/incidents/${incident}/close`, { method: "POST", json: { verdict: "benign" } })).status, 401);
+  assert.equal((await call(`/api/alerts/${scan}/approve`, { method: "POST", json: { reason: "Scanner", days: 7 } })).status, 401);
+  assert.equal((await call("/api/approvals/x", { method: "DELETE" })).status, 401);
+
+  const post = (path, json) => call(path, { method: "POST", json, headers: analyst });
+  assert.match(await (await call(`/api/incidents/${incident}/report`, { headers: analyst })).text(), /# Incident report/);
+  assert.equal((await post(`/api/incidents/${incident}/close`, {})).status, 400);
+  assert.equal((await post("/api/incidents/999/close", { verdict: "benign" })).status, 404);
+  assert.equal((await post(`/api/incidents/${incident}/close`, { verdict: "true_positive" })).status, 200);
+  assert.equal((await post(`/api/alerts/${scan}/approve`, { days: 7 })).status, 400);
+  assert.equal((await post(`/api/alerts/${scan}/approve`, { reason: "Our scanner", days: 7 })).status, 201);
+
+  const after = await snapshot();
+  assert.equal(after.metrics.active, 0);
+  const remove = () => call(`/api/approvals/${encodeURIComponent(after.approvals[0].id)}`, { method: "DELETE", headers: analyst });
+  assert.equal((await remove()).status, 200);
+  assert.equal((await remove()).status, 404);
+});

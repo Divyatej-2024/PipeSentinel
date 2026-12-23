@@ -1,6 +1,6 @@
 # PipeSentinel
 
-A small security operations console. It reads login, firewall and sensor events, applies detection rules mapped to MITRE ATT&CK, and gives an analyst one place to investigate alerts, record a decision and export an incident report.
+A small security operations console. It reads login, firewall and sensor events, applies detection rules mapped to MITRE ATT&CK, and links related alerts into incidents, and gives an analyst one place to investigate, record a decision and export a report.
 
 It is a learning and portfolio project. It is not a replacement for a SIEM and has not been used to protect a real network.
 
@@ -12,9 +12,9 @@ npm ci
 npm run dev
 ```
 
-Open http://localhost:5173. With no server running, the whole console works in the browser on made-up data. A good first exercise: five alerts are urgent, and one of them is a false positive. Find it, and explain why.
+Open http://localhost:5173. With no server running, the whole console works in the browser on made-up data. A good first exercise: seven alerts are urgent, and one of them is a false positive. Find it, and explain why.
 
-You can also paste your own `auth.log` lines. In demo mode they stay in the browser tab.
+You can also import your own Linux or Windows log. In demo mode they stay in the browser tab.
 
 ## What it detects
 
@@ -28,6 +28,8 @@ You can also paste your own `auth.log` lines. In demo mode they stay in the brow
 | PS-006 Local account created | Any new local account | T1136.001 |
 | PS-007 Suspicious traffic cluster | 4+ events in 5 minutes | T1071 |
 | PS-008 Anomalous login | The sensor reports one | T1078 |
+| PS-009 Security log cleared | Any clearing of the security log | T1070.001 |
+| PS-010 Account given administrator rights | Any account added to administrators or sudo | T1098 |
 
 The thresholds are starting points, not tuned values. Rules are in `frontend/src/engine/rules.js`.
 
@@ -43,8 +45,20 @@ log import ────┘                                      │
 - **One engine, two places.** `frontend/src/engine` has no network or storage code, so the server and the browser demo run the same rules.
 - **Grouping.** Repeated activity updates one alert instead of raising hundreds.
 - **Event time.** Rules use when an event happened, not when it arrived, so an old log gives the same result as live data.
+- **Incidents.** Alerts that share a source and are close in time are linked into one timeline. Alerts with no source, such as a new account, are linked by asset. Different sources are never merged.
+- **Approved sources.** A known scanner can be silenced for one noisy rule, with a reason and an end date of 90 days at most. Rules that point to a break-in cannot be silenced.
 - **Explained scores.** Each score lists the points that make it up.
 - **Decisions stick.** Closing an alert needs a verdict, and evidence already reviewed cannot raise it again.
+
+## Import a Windows log
+
+In Event Viewer, open the Security log and choose "Save all events as", then XML. Or run this in an administrator Command Prompt:
+
+```
+wevtutil qe Security /f:xml /c:5000 /rd:true > security.xml
+```
+
+It reads events 4624 and 4625 (remote logins), 4720 (new account), 4732 (added to Administrators) and 1102 (log cleared). A log holds real names and addresses, so only import one you are allowed to use.
 
 ## Run the server
 
@@ -77,7 +91,11 @@ curl -X POST http://localhost:3000/api/ingest \
 | `POST /api/logs` | Analyst token | Import a log as `text/plain` |
 | `GET /api/alerts/:id` | Analyst token | One alert |
 | `PATCH /api/alerts/:id` | Analyst token | Change `status`, `verdict` or add a `note` |
-| `GET /api/alerts/:id/report` | Analyst token | Incident report in Markdown |
+| `GET /api/alerts/:id/report` | Analyst token | Alert report in Markdown |
+| `POST /api/alerts/:id/approve` | Analyst token | Approve the source, with `reason` and `days` |
+| `DELETE /api/approvals/:id` | Analyst token | End an approval |
+| `GET /api/incidents/:id/report` | Analyst token | Incident report in Markdown |
+| `POST /api/incidents/:id/close` | Analyst token | Close every waiting alert, with `verdict` and `note` |
 
 The analyst token is sent as `Authorization: Bearer <token>`.
 
@@ -104,4 +122,6 @@ Set `TEST_DATABASE_URL` to an empty database to include the PostgreSQL test. Git
 - Run one server at a time. Rule windows are held in memory.
 - It holds the latest 20,000 events and 2,000 alerts. Older rows stay in PostgreSQL but are not shown, and nothing deletes them.
 - Each rule looks at up to 500 recent events per source or asset.
-- Log import covers OpenSSH, `useradd` and UFW lines. Other lines are counted and skipped.
+- Linking is a lead, not proof. An attacker who changes address shows up as separate activity.
+- Approvals cover single addresses, not ranges.
+- Log import covers OpenSSH, `useradd`, `usermod` and UFW lines, and the Windows events listed above. The rest is counted and skipped. The Windows reader is tested on made-up samples, not yet on a real export.

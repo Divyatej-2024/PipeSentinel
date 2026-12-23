@@ -37,12 +37,14 @@ export const buildScenario = (now) => {
   // Someone at the office with an expired saved password: a false positive to find.
   for (let i = 0; i < 7; i += 1) add(at(52, i * 60), "failed_login", OFFICE, "files-01", { user: "maria" });
 
-  // The real incident: guessing, a way in, a new account, then a download.
+  // The real incident: guessing, a way in, a new administrator, a download, then the log is wiped.
   for (let i = 0; i < 23; i += 1) add(at(34, i * 11), "failed_login", ATTACKER, "db-01", { user: "deploy" });
   add(at(29, 20), "successful_login", ATTACKER, "db-01", { user: "deploy" });
   add(at(26), "account_created", null, "db-01", { user: "svc-update" });
+  add(at(25, 30), "admin_added", null, "db-01", { user: "svc-update" });
   add(at(24, 10), "malware_download", ATTACKER, "db-01", { user: "svc-update", detail: "kworkerd.sh" });
   for (let i = 0; i < 5; i += 1) add(at(20, i * 40), "suspicious_traffic", ATTACKER, "db-01", { port: 443 });
+  add(at(15), "log_cleared", null, "db-01", { user: "svc-update" });
 
   return events;
 };

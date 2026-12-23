@@ -1,5 +1,7 @@
 // Detection rules. Each rule looks only at events inside its own time window.
 // `uses` lists the event types it needs and `trigger` the ones that make it run.
+// `canApprove` marks noisy rules an analyst may switch off for one trusted source.
+// Signs that someone is already inside can never be switched off.
 // `scope` decides which events are counted together; `match` returns the evidence
 // when the rule fires, or null when it does not.
 
@@ -14,6 +16,7 @@ export const RULES = [
     severity: "high",
     windowMs: 10 * MIN,
     threshold: 6,
+    canApprove: true,
     scope: "source+asset",
     uses: ["failed_login"],
     trigger: ["failed_login"],
@@ -38,6 +41,7 @@ export const RULES = [
     severity: "high",
     windowMs: 10 * MIN,
     threshold: 5,
+    canApprove: true,
     scope: "source",
     uses: ["failed_login"],
     trigger: ["failed_login"],
@@ -87,6 +91,7 @@ export const RULES = [
     severity: "medium",
     windowMs: 5 * MIN,
     threshold: 12,
+    canApprove: true,
     scope: "source",
     uses: ["port_scan"],
     trigger: ["port_scan"],
@@ -153,6 +158,7 @@ export const RULES = [
     severity: "medium",
     windowMs: 5 * MIN,
     threshold: 4,
+    canApprove: true,
     scope: "source+asset",
     uses: ["suspicious_traffic"],
     trigger: ["suspicious_traffic"],
@@ -184,6 +190,50 @@ export const RULES = [
     match: (events) => {
       const hits = ofType(events, "anomalous_login");
       return hits.length ? { hits, measure: hits.length, unit: "unusual logins" } : null;
+    },
+  },
+  {
+    id: "PS-009",
+    name: "Security log cleared",
+    severity: "high",
+    windowMs: 1 * MIN,
+    threshold: 1,
+    scope: "asset",
+    uses: ["log_cleared"],
+    trigger: ["log_cleared"],
+    technique: { id: "T1070.001", name: "Clear Windows Event Logs", tactic: "Defense Evasion" },
+    logic: "Any clearing of the security log on a monitored asset",
+    falsePositives: "A planned rebuild or a documented maintenance task.",
+    response: [
+      "Find out who cleared it and whether a change request covers it.",
+      "Recover what was lost from a central log server or backup.",
+      "Treat the asset as compromised until someone explains it.",
+    ],
+    match: (events) => {
+      const hits = ofType(events, "log_cleared");
+      return hits.length ? { hits, measure: hits.length, unit: "log clearings" } : null;
+    },
+  },
+  {
+    id: "PS-010",
+    name: "Account given administrator rights",
+    severity: "high",
+    windowMs: 1 * MIN,
+    threshold: 1,
+    scope: "asset",
+    uses: ["admin_added"],
+    trigger: ["admin_added"],
+    technique: { id: "T1098", name: "Account Manipulation", tactic: "Privilege Escalation" },
+    logic: "Any account added to the local administrators or sudo group",
+    falsePositives: "An approved access request, or a new administrator being set up.",
+    response: [
+      "Match the change to an approved access request.",
+      "If there is none, remove the account from the group and disable it.",
+      "Check what the account did while it had the rights.",
+    ],
+    match: (events) => {
+      const hits = ofType(events, "admin_added");
+      return hits.length ? { hits, measure: hits.length, unit: "accounts added" } : null;
     },
   },
 ];

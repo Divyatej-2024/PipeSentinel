@@ -9,7 +9,11 @@ export const EVENT_TYPES = [
   "policy_violation",
   "anomalous_login",
   "account_created",
+  "admin_added",
+  "log_cleared",
 ];
+// These happen on the asset itself, so there may be no source address.
+const LOCAL_EVENTS = ["account_created", "admin_added", "log_cleared"];
 
 const IPV4 = /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/;
 const FUTURE_TOLERANCE_MS = 5 * 60_000;
@@ -36,7 +40,7 @@ export const normaliseEvent = (input, now = Date.now()) => {
   if (!EVENT_TYPES.includes(eventType)) throw new EventError(`eventType must be one of: ${EVENT_TYPES.join(", ")}`);
 
   const sourceIp = input.sourceIp ? String(input.sourceIp).trim() : null;
-  if (sourceIp ? !isIp(sourceIp) : eventType !== "account_created") {
+  if (sourceIp ? !isIp(sourceIp) : !LOCAL_EVENTS.includes(eventType)) {
     throw new EventError("sourceIp must be a valid IP address");
   }
 

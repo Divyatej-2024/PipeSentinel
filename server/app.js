@@ -67,7 +67,30 @@ const buildApp = ({ config, service }) => {
     res.json(alert);
   });
   api.get("/alerts/:id/report", (req, res) => {
-    res.type("text/markdown").attachment(`incident-${req.alertId}.md`).send(service.report(req.alertId));
+    res.type("text/markdown").attachment(`alert-${req.alertId}.md`).send(service.report(req.alertId));
+  });
+  api.post("/alerts/:id/approve", express.json({ limit: "16kb" }), async (req, res) => {
+    const { reason, days } = req.body ?? {};
+    res.status(201).json(await service.approve(req.alertId, { reason, days }));
+  });
+  api.delete("/approvals/:approval", async (req, res) => {
+    const revoked = await service.revoke(req.params.approval);
+    return revoked ? res.json(revoked) : res.status(404).json({ error: "Approval not found" });
+  });
+
+  api.param("incident", (req, res, next, id) => {
+    req.incidentId = /^\d{1,15}$/.test(id) ? Number(id) : -1;
+    next();
+  });
+  api.post("/incidents/:incident/close", express.json({ limit: "16kb" }), async (req, res) => {
+    const { verdict, note } = req.body ?? {};
+    const result = await service.closeIncident(req.incidentId, { verdict, note });
+    return result ? res.json(result) : res.status(404).json({ error: "Incident not found" });
+  });
+  api.get("/incidents/:incident/report", (req, res) => {
+    const report = service.incidentReport(req.incidentId);
+    if (!report) return res.status(404).json({ error: "Incident not found" });
+    return res.type("text/markdown").attachment(`incident-${req.incidentId}.md`).send(report);
   });
   api.use((req, res) => res.status(404).json({ error: "Not found" }));
 

@@ -19,19 +19,21 @@ const postgresStorage = async ({ databaseUrl, databaseSsl, databaseCa, productio
     async load({ maxEvents, maxAlerts }) {
       const events = await pool.query("SELECT data FROM soc_events ORDER BY occurred_at DESC, id DESC LIMIT $1", [maxEvents]);
       const alerts = await pool.query("SELECT data FROM soc_alerts ORDER BY (status = 'closed'), id DESC LIMIT $1", [maxAlerts]);
+      const approvals = await pool.query("SELECT data FROM soc_approvals");
       const ids = await pool.query(
         "SELECT (SELECT COALESCE(MAX(id), 0) FROM soc_events) AS event, (SELECT COALESCE(MAX(id), 0) FROM soc_alerts) AS alert",
       );
       return {
         events: events.rows.map((r) => r.data),
         alerts: alerts.rows.map((r) => r.data),
+        approvals: approvals.rows.map((r) => r.data),
         lastEventId: Number(ids.rows[0].event),
         lastAlertId: Number(ids.rows[0].alert),
       };
     },
 
     // One transaction, so an alert is never stored without the events behind it.
-    async save({ events = [], alerts = [] }) {
+    async save({ events = [], alerts = [], approvals = [], revoked = [] }) {
       const client = await pool.connect();
       try {
         await client.query("BEGIN");
@@ -52,6 +54,14 @@ const postgresStorage = async ({ databaseUrl, databaseSsl, databaseCa, productio
             [JSON.stringify(alerts)],
           );
         }
+        if (approvals.length) {
+          await client.query(
+            `INSERT INTO soc_approvals (id, data) SELECT a->>'id', a FROM jsonb_array_elements($1::jsonb) a
+             ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data`,
+            [JSON.stringify(approvals)],
+          );
+        }
+        if (revoked.length) await client.query("DELETE FROM soc_approvals WHERE id = ANY($1)", [revoked]);
         await client.query("COMMIT");
       } catch (error) {
         await client.query("ROLLBACK").catch(() => {});

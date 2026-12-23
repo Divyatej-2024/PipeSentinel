@@ -13,6 +13,9 @@ test("alerts, notes and ids survive a restart", { skip: !databaseUrl && "TEST_DA
   const first = await open();
   const { alerts } = await first.ingest(Array.from({ length: 6 }, event));
   await first.triage(alerts[0].id, { status: "investigating", note: "It's \"quoted\"" });
+  const scan = Array.from({ length: 12 }, (_, i) => ({ ...event(), sourceIp: "198.51.100.9", eventType: "port_scan", port: i + 1 }));
+  const noisy = (await first.ingest(scan)).alerts[0].id;
+  await first.approve(noisy, { reason: "Our own scanner", days: 7 });
   await first.close();
 
   const second = await open();
@@ -20,7 +23,14 @@ test("alerts, notes and ids survive a restart", { skip: !databaseUrl && "TEST_DA
   assert.equal(saved.status, "investigating");
   assert.equal(saved.notes[0].text, "It's \"quoted\"");
   await second.ingest([event()]);
-  assert.equal(second.snapshot().alerts.length, 1);
+  assert.equal(second.snapshot().alerts.length, 2);
+  assert.equal(second.getAlert(noisy).verdict, "benign");
+  assert.equal(second.snapshot().approvals[0].reason, "Our own scanner");
+  await second.revoke("PS-004|198.51.100.9");
   assert.equal(second.getAlert(alerts[0].id).eventCount, 7);
   await second.close();
+
+  const third = await open();
+  assert.deepEqual(third.snapshot().approvals, []);
+  await third.close();
 });

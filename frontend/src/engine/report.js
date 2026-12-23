@@ -1,4 +1,4 @@
-// Builds a Markdown incident report from one alert.
+// Builds Markdown reports, for one alert or for a whole incident.
 import { formatMeasure } from "./soc.js";
 
 const when = (ms) => new Date(ms).toISOString().replace("T", " ").replace(/\.\d+Z$/, " UTC");
@@ -8,7 +8,7 @@ const label = (value) => value.replaceAll("_", " ");
 
 export const buildReport = (alert, rule) => {
   const lines = [
-    `# Incident report: ${alert.name}`,
+    `# Alert report: ${alert.name}`,
     "",
     `- Alert: ${alert.id} (${alert.ruleId})`,
     `- Severity: ${alert.severity}, score ${alert.score} of 100`,
@@ -41,4 +41,49 @@ export const buildReport = (alert, rule) => {
   lines.push("", "## Possible false positive", "", rule.falsePositives);
   lines.push("", "## Audit trail", "", ...alert.history.map((h) => `- ${when(h.at)}: ${h.action}`), "");
   return lines.join("\n");
+};
+
+export const buildIncidentReport = (incident, alerts, rules) => {
+  const ruleFor = (alert) => rules.find((r) => r.id === alert.ruleId);
+  const accounts = [...new Set(alerts.flatMap((a) => a.users))];
+  const steps = [...new Set(alerts.flatMap((a) => ruleFor(a).response))];
+  const waiting = alerts.filter((a) => a.status !== "closed").length;
+  const notes = alerts.flatMap((a) => a.notes.map((n) => ({ ...n, alert: a.id }))).sort((a, b) => a.at - b.at);
+  // Closing a whole incident puts the same note on every alert, so show it once.
+  const seen = new Set();
+  const uniqueNotes = notes.filter((n) => !seen.has(n.text) && seen.add(n.text));
+
+  return [
+    `# Incident report: ${incident.likelyBreakIn ? "likely break-in" : "linked activity"}`,
+    "",
+    `- Severity: ${incident.severity}, highest score ${incident.score} of 100`,
+    `- Source: ${code(incident.sourceIp)}`,
+    `- Assets: ${incident.assets.map(code).join(", ")}`,
+    `- Accounts: ${accounts.length ? accounts.slice(0, 20).map(code).join(", ") : "none recorded"}`,
+    `- Started: ${when(incident.firstSeen)}`,
+    `- Last activity: ${when(incident.lastSeen)}`,
+    `- Alerts: ${alerts.length}, ${waiting} still waiting for a decision`,
+    "",
+    "## What happened",
+    "",
+    "| Time | Alert | Stage | Detail | ATT&CK | Decision |",
+    "| --- | --- | --- | --- | --- | --- |",
+    ...alerts.map((a) => {
+      const rule = ruleFor(a);
+      return `| ${when(a.firstSeen)} | ${a.name} (${a.id}) | ${rule.technique.tactic} | ${formatMeasure(a)} | ${rule.technique.id} | ${a.verdict ? label(a.verdict) : a.status} |`;
+    }),
+    "",
+    "## Why these are linked",
+    "",
+    "Alerts are linked when they share a source address and are close in time. Alerts with no source are linked by asset. This is a lead to check, not proof that one person did all of it.",
+    "",
+    "## Analyst notes",
+    "",
+    ...(uniqueNotes.length ? uniqueNotes.map((n) => `- ${when(n.at)}: ${n.text.replace(/\s*\n\s*/g, " ")}`) : ["No notes yet."]),
+    "",
+    "## Recommended response",
+    "",
+    ...steps.map((s) => `- [ ] ${s}`),
+    "",
+  ].join("\n");
 };

@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.1.0
+
+### Added
+- Incidents: related alerts are linked into one timeline, with a combined report and one action to close them all.
+- Windows Security log import (XML), including files saved as UTF-16.
+- Two rules: security log cleared, and account given administrator rights on Windows or Linux.
+- Approved sources: silence one noisy rule for one address, with a reason and an end date.
+
+### Changed
+- The report for a single alert is now called an alert report.
+- One new database table, `soc_approvals`, is created at start-up. Data from 2.0 is kept.
+
 ## 2.0.0
 
 ### Added

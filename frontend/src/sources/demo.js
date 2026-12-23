@@ -1,5 +1,5 @@
 // Runs the whole console in the browser on made-up data. Nothing is sent anywhere.
-import { Soc, RULES, describeRules, parseLog, buildReport, buildScenario, backgroundEvent } from "../engine/index.js";
+import { Soc, RULES, describeRules, parseLog, buildReport, buildIncidentReport, buildScenario, backgroundEvent } from "../engine/index.js";
 
 const TICK_MS = 8_000;
 
@@ -22,6 +22,22 @@ export const createDemoSource = () => {
     async triage(id, change) {
       soc.triage(id, change);
       notify();
+    },
+    async approve(id, terms) {
+      soc.approve(id, terms);
+      notify();
+    },
+    async revoke(id) {
+      soc.revoke(id);
+      notify();
+    },
+    async closeIncident(id, change) {
+      soc.closeIncident(id, change);
+      notify();
+    },
+    async incidentReport(id) {
+      const incident = soc.getIncident(id);
+      return buildIncidentReport(incident, incident.steps.map((s) => soc.getAlert(s.alertId)), RULES);
     },
     async importLog(content) {
       const parsed = parseLog(content);

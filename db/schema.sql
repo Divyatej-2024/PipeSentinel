@@ -14,3 +14,9 @@ CREATE TABLE IF NOT EXISTS soc_alerts (
   data JSONB NOT NULL,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- Added in 2.1.
+CREATE TABLE IF NOT EXISTS soc_approvals (
+  id TEXT PRIMARY KEY,
+  data JSONB NOT NULL
+);

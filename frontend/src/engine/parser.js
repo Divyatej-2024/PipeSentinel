@@ -1,6 +1,8 @@
-// Reads Linux authentication and firewall logs, or JSON events (one per line).
+// Reads Linux authentication and firewall logs, Windows Security XML, or JSON
+// events (one per line).
 // Classic syslog lines carry no year or time zone: UTC and the most recent
 // matching year are assumed.
+import { looksLikeWindowsXml, parseWindowsXml } from "./windows.js";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const HEADER = /^(?:([A-Z][a-z]{2})\s+(\d{1,2}) (\d{2}):(\d{2}):(\d{2})|(\d{4}-\d{2}-\d{2}T\S+))\s+(\S+)\s+([\w./-]+)(?:\[\d+\])?:\s+(.*)$/;
@@ -10,6 +12,7 @@ const REPEATED = /^message repeated (\d+) times: \[\s*(.*)\]$/;
 const FAILED = /^Failed \S+ for (?:invalid user )?(.*) from (\S+) port \d+(?: ssh2.*)?$/;
 const ACCEPTED = /^Accepted \S+ for (.*) from (\S+) port \d+(?: ssh2.*)?$/;
 const NEW_USER = /^new user: name=([^,]+),/;
+const ADDED_TO_ADMIN = /^add '([^']+)' to group '(?:sudo|wheel|root)'/;
 const MAX_REPEAT = 1000;
 
 export const MAX_LINES = 50_000;
@@ -34,6 +37,10 @@ const parseMessage = (program, message) => {
     const m = message.match(NEW_USER);
     if (m) return { eventType: "account_created", user: m[1] };
   }
+  if (program === "usermod") {
+    const m = message.match(ADDED_TO_ADMIN);
+    if (m) return { eventType: "admin_added", user: m[1] };
+  }
   if (program === "kernel" && message.includes("[UFW BLOCK]")) {
     const src = message.match(/\bSRC=(\S+)/);
     const port = message.match(/\bDPT=(\d+)/);
@@ -44,7 +51,10 @@ const parseMessage = (program, message) => {
 
 /** Returns raw events plus a count of lines that were read but not security relevant. */
 export const parseLog = (content, now = Date.now()) => {
-  const lines = String(content).split(/\r?\n/).filter((l) => l.trim());
+  const text = String(content).replace(/^\uFEFF/, "");
+  if (looksLikeWindowsXml(text)) return parseWindowsXml(text, MAX_LINES);
+
+  const lines = text.split(/\r?\n/).filter((l) => l.trim());
   if (lines.length > MAX_LINES) throw new Error(`Log has ${lines.length} lines; the limit is ${MAX_LINES}`);
 
   const events = [];

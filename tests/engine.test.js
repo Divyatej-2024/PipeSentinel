@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { Soc, parseLog, buildReport, buildScenario, RULES } = require("../frontend/src/engine/index.js");
+const { Soc, parseLog, buildReport, buildIncidentReport, buildScenario, RULES } = require("../frontend/src/engine/index.js");
 
 const NOW = Date.UTC(2026, 11, 23, 12, 0, 0);
 const MIN = 60_000;
@@ -189,8 +189,8 @@ test("the demo story raises exactly the alerts it was written to raise", () => {
   const soc = makeSoc();
   const { rejected } = soc.ingest(buildScenario(NOW));
   assert.equal(rejected.length, 0);
-  assert.deepEqual(ids(soc), ["PS-001", "PS-001", "PS-002", "PS-003", "PS-004", "PS-005", "PS-006", "PS-007"]);
-  assert.equal(soc.snapshot().metrics.active, 8);
+  assert.deepEqual(ids(soc), ["PS-001", "PS-001", "PS-002", "PS-003", "PS-004", "PS-005", "PS-006", "PS-007", "PS-009", "PS-010"]);
+  assert.equal(soc.snapshot().metrics.active, 10);
 });
 
 test("a large hostile log is processed in reasonable time", () => {

@@ -3,6 +3,7 @@
 import { RULES } from "./rules.js";
 import { normaliseEvent, EventError } from "./events.js";
 import { scoreAlert } from "./scoring.js";
+import { buildIncidents } from "./incidents.js";
 
 const GROUP_GAP_MS = 60 * 60_000;
 const MAX_EVIDENCE = 50;
@@ -10,6 +11,8 @@ const MAX_EVIDENCE = 50;
 // limit, one flood of failed logins makes every new event slower than the last.
 export const MAX_WINDOW_EVENTS = 500;
 const MAX_WINDOWS = 20_000;
+const DAY_MS = 24 * 60 * 60_000;
+export const MAX_APPROVAL_DAYS = 90;
 const TREND_BUCKETS = 24;
 const TREND_BUCKET_MS = 5 * 60_000;
 
@@ -43,14 +46,16 @@ export class Soc {
     this.alerts = new Map();
     this.byKey = new Map(); // rule and scope -> its alerts
     this.windows = new Map(); // rule and scope -> recent events, ordered by time
+    this.approvals = new Map(); // "rule|address" -> why and until when it is trusted
     this.nextEvent = 1;
     this.nextAlert = 1;
   }
 
   /** Reload saved state after a restart. No rules run here. */
-  restore({ events = [], alerts = [], lastEventId = 0, lastAlertId = 0 }) {
+  restore({ events = [], alerts = [], approvals = [], lastEventId = 0, lastAlertId = 0 }) {
     this.events = [...events].sort((a, b) => a.time - b.time || a.id - b.id);
     this.alerts = new Map([...alerts].sort((a, b) => a.id - b.id).map((a) => [a.id, a]));
+    this.approvals = new Map(approvals.map((a) => [a.id, a]));
     this.byKey.clear();
     this.windows.clear();
     for (const alert of this.alerts.values()) this.#index(alert);
@@ -76,14 +81,15 @@ export class Soc {
     accepted.sort((a, b) => a.time - b.time);
 
     const changed = new Map();
+    const used = new Set();
     for (const event of accepted) {
       event.id = this.nextEvent++;
       this.events.splice(lowerBound(this.events, event.time + 1), 0, event);
-      for (const alert of this.#detect(event)) changed.set(alert.id, alert);
+      for (const alert of this.#detect(event, used)) changed.set(alert.id, alert);
     }
     if (this.events.length > this.maxEvents) this.events.splice(0, this.events.length - this.maxEvents);
     this.#trimAlerts();
-    return { events: accepted, alerts: [...changed.values()], rejected };
+    return { events: accepted, alerts: [...changed.values()], approvals: [...used], rejected };
   }
 
   #index(alert) {
@@ -108,7 +114,7 @@ export class Soc {
     return key;
   }
 
-  #detect(event) {
+  #detect(event, used) {
     const changed = [];
 
     for (const rule of RULES) {
@@ -124,6 +130,12 @@ export class Soc {
         .filter((e) => e.id > reviewed && e.time >= event.time - rule.windowMs && e.time <= event.time);
       const found = inWindow.length ? rule.match(inWindow) : null;
       if (!found) continue;
+      const approval = this.#approvalFor(rule.id, event.sourceIp);
+      if (approval) {
+        approval.held += 1;
+        used.add(approval);
+        continue;
+      }
 
       const open = history.find((a) => a.status !== "closed" && event.time - a.lastSeen <= GROUP_GAP_MS && a.firstSeen - event.time <= GROUP_GAP_MS);
       if (open) {
@@ -138,6 +150,64 @@ export class Soc {
       }
     }
     return changed;
+  }
+
+  #approvalFor(ruleId, sourceIp) {
+    const approval = sourceIp ? this.approvals.get(`${ruleId}|${sourceIp}`) : null;
+    return approval && approval.expiresAt > this.now() ? approval : null;
+  }
+
+  /** Trusts this alert's source for this one rule, for a limited time, and closes what it covers. */
+  approve(id, { reason, days }) {
+    const alert = this.getAlert(id);
+    if (!alert) return null;
+    const rule = RULES.find((r) => r.id === alert.ruleId);
+    if (!rule.canApprove || !alert.sourceIp) throw new TriageError("Alerts from this rule can't be approved in advance");
+    const cleanReason = typeof reason === "string" ? reason.trim().slice(0, 500) : "";
+    if (cleanReason.length < 5) throw new TriageError("Give a reason, so others can check it later");
+    if (!Number.isInteger(days) || days < 1 || days > MAX_APPROVAL_DAYS) {
+      throw new TriageError(`days must be a whole number from 1 to ${MAX_APPROVAL_DAYS}`);
+    }
+
+    const at = this.now();
+    const approval = {
+      id: `${rule.id}|${alert.sourceIp}`,
+      ruleId: rule.id,
+      ruleName: rule.name,
+      sourceIp: alert.sourceIp,
+      reason: cleanReason,
+      createdAt: at,
+      expiresAt: at + days * DAY_MS,
+      held: 0,
+    };
+    this.approvals.set(approval.id, approval);
+    const covered = [...this.alerts.values()].filter((a) => a.ruleId === rule.id && a.sourceIp === alert.sourceIp && a.status !== "closed");
+    for (const a of covered) this.triage(a.id, { status: "closed", verdict: "benign", note: `Source approved for ${days} days: ${cleanReason}` });
+    return { approval, alerts: covered };
+  }
+
+  /** Ends an approval. New activity from the source raises alerts again. */
+  revoke(id) {
+    const approval = this.approvals.get(id) ?? null;
+    this.approvals.delete(id);
+    return approval;
+  }
+
+  incidents() {
+    return buildIncidents([...this.alerts.values()]);
+  }
+
+  getIncident(id) {
+    return this.incidents().find((i) => i.id === id) ?? null;
+  }
+
+  /** Closes every alert in an incident that is still waiting. */
+  closeIncident(id, { verdict, note }) {
+    const incident = this.getIncident(id);
+    if (!incident) return null;
+    const waiting = incident.steps.map((s) => this.getAlert(s.alertId)).filter((a) => a.status !== "closed");
+    for (const a of waiting) this.triage(a.id, { status: "closed", verdict, note });
+    return waiting;
   }
 
   #raise(key, rule, event, found) {
@@ -276,6 +346,8 @@ export class Soc {
       },
       alerts: alerts.map(({ key, eventIds, ...rest }) => rest),
       trend,
+      incidents: this.incidents(),
+      approvals: [...this.approvals.values()].filter((a) => a.expiresAt > now).sort((a, b) => a.expiresAt - b.expiresAt),
     };
   }
 }

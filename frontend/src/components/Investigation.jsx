@@ -1,5 +1,7 @@
 import { useState } from "react";
 import { formatMeasure } from "../engine/soc.js";
+import { canDownload, copyText, downloadText } from "../report-actions.js";
+import { ApproveForm } from "./ApproveForm.jsx";
 import { dateTime, plural, sentence, timeSeconds, words } from "../format.js";
 
 const VERDICTS = [
@@ -7,9 +9,8 @@ const VERDICTS = [
   ["false_positive", "False positive"],
   ["benign", "Expected activity"],
 ];
-const canDownload = import.meta.env.VITE_EMBED !== "true";
 
-export function Investigation({ alert, rule, related, onTriage, onSelect, getReport }) {
+export function Investigation({ alert, rule, related, onTriage, onApprove, onSelect, getReport }) {
   const [note, setNote] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
@@ -32,13 +33,8 @@ export function Investigation({ alert, rule, related, onTriage, onSelect, getRep
       setNote("");
     }, done);
 
-  const copyReport = () => run(async () => navigator.clipboard.writeText(await getReport(alert.id)), "Report copied");
-  const downloadReport = () =>
-    run(async () => {
-      const url = URL.createObjectURL(new Blob([await getReport(alert.id)], { type: "text/markdown" }));
-      Object.assign(document.createElement("a"), { href: url, download: `incident-${alert.id}.md` }).click();
-      setTimeout(() => URL.revokeObjectURL(url), 1_000);
-    }, "Report downloaded");
+  const copyReport = () => run(async () => copyText(await getReport(alert.id)), "Report copied");
+  const downloadReport = () => run(async () => downloadText(await getReport(alert.id), `alert-${alert.id}.md`), "Report downloaded");
 
   return (
     <article className="investigation" aria-labelledby="case-title">
@@ -120,6 +116,10 @@ export function Investigation({ alert, rule, related, onTriage, onSelect, getRep
       </div>
       <p className="status" role="status">{message}</p>
 
+      {rule?.canApprove && alert.sourceIp && alert.status !== "closed" && (
+        <ApproveForm alert={alert} rule={rule} busy={busy} onApprove={(terms) => run(() => onApprove(alert.id, terms), "Source approved and alert closed")} />
+      )}
+
       {alert.notes.length > 0 && (
         <ul className="notes">{alert.notes.map((n, i) => <li key={i}><time>{dateTime(n.at)}</time> {n.text}</li>)}</ul>
       )}
@@ -128,8 +128,8 @@ export function Investigation({ alert, rule, related, onTriage, onSelect, getRep
         <ul className="notes">{alert.history.map((h, i) => <li key={i}><time>{dateTime(h.at)}</time> {h.action}</li>)}</ul>
       </details>
       <div className="actions">
-        <button type="button" disabled={busy} onClick={copyReport}>Copy incident report</button>
-        {canDownload && <button type="button" disabled={busy} onClick={downloadReport}>Download incident report</button>}
+        <button type="button" disabled={busy} onClick={copyReport}>Copy alert report</button>
+        {canDownload && <button type="button" disabled={busy} onClick={downloadReport}>Download alert report</button>}
       </div>
     </article>
   );
