@@ -1,0 +1,10 @@
+// Nothing is kept after a restart. Used for local trials and tests.
+const memoryStorage = () => ({
+  kind: "memory",
+  load: async () => ({ events: [], alerts: [] }),
+  save: async () => {},
+  check: async () => {},
+  close: async () => {},
+});
+
+module.exports = { memoryStorage };
