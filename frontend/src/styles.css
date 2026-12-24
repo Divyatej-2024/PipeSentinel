@@ -178,3 +178,21 @@ select { min-height: 44px; padding: 8px 12px; border: 1px solid var(--rule); bor
   @keyframes pop { from { opacity: 0; transform: scale(0.6); } }
   @keyframes flash { from { background: var(--tone); color: var(--on-slate); } 25% { background: color-mix(in srgb, var(--tone) 35%, transparent); } }
 }
+
+/* Shared Aegis / Nexus / PipeSentinel dark visual identity. */
+:root:not([data-theme="light"]) {
+  color-scheme: dark;
+  --ground: #080B12;
+  --panel: #101827;
+  --ink: #F2F6FC;
+  --quiet: #B8C4D6;
+  --rule: #29374D;
+  --slate: #168BFF;
+  --on-slate: #080B12;
+  --critical: #FF1744;
+  --high: #FF8A50;
+  --medium: #E7C65C;
+  --low: #00D4FF;
+}
+button, .file, select { border-radius: 8px; }
+.primary:hover, button[aria-pressed="true"]:hover { filter: brightness(1.1); }
