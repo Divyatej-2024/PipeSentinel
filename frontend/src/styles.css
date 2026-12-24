@@ -196,3 +196,16 @@ select { min-height: 44px; padding: 8px 12px; border: 1px solid var(--rule); bor
 }
 button, .file, select { border-radius: 8px; }
 .primary:hover, button[aria-pressed="true"]:hover { filter: brightness(1.1); }
+
+/* Align header and drill surfaces with the shared brand in dark mode. */
+:root:not([data-theme="light"]) .bar,
+:root:not([data-theme="light"]) .drill {
+  background: #101827;
+  color: #F2F6FC;
+  border-bottom: 1px solid #29374D;
+}
+:root:not([data-theme="light"]) .drill button.primary {
+  background: #168BFF;
+  color: #080B12;
+}
+:root:not([data-theme="light"]) .drill progress { accent-color: #00D4FF; }
