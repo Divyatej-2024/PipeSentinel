@@ -2,6 +2,8 @@ import { defineConfig } from "vite";
 
 export default defineConfig({
   esbuild: { jsx: "automatic" },
+  // The preview shows the demo on its own, so it must not pass requests to a server.
+  preview: { proxy: {} },
   server: {
     port: 5173,
     proxy: {

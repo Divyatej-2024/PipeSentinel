@@ -15,6 +15,7 @@
 ### Fixed
 - A new alert could replace the one being read.
 - Event bars in the timeline did not line up exactly with the alerts above them.
+- The browser tests failed on GitHub, because the demo preview passed its requests to the server running beside it.
 
 ## 2.1.0
 
