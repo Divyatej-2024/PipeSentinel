@@ -158,7 +158,7 @@ export class Soc {
   }
 
   /** Trusts this alert's source for this one rule, for a limited time, and closes what it covers. */
-  approve(id, { reason, days }) {
+  approve(id, { reason, days }, by = null) {
     const alert = this.getAlert(id);
     if (!alert) return null;
     const rule = RULES.find((r) => r.id === alert.ruleId);
@@ -179,10 +179,11 @@ export class Soc {
       createdAt: at,
       expiresAt: at + days * DAY_MS,
       held: 0,
+      by,
     };
     this.approvals.set(approval.id, approval);
     const covered = [...this.alerts.values()].filter((a) => a.ruleId === rule.id && a.sourceIp === alert.sourceIp && a.status !== "closed");
-    for (const a of covered) this.triage(a.id, { status: "closed", verdict: "benign", note: `Source approved for ${days} days: ${cleanReason}` });
+    for (const a of covered) this.triage(a.id, { status: "closed", verdict: "benign", note: `Source approved for ${days} days: ${cleanReason}` }, by);
     return { approval, alerts: covered };
   }
 
@@ -202,11 +203,11 @@ export class Soc {
   }
 
   /** Closes every alert in an incident that is still waiting. */
-  closeIncident(id, { verdict, note }) {
+  closeIncident(id, { verdict, note }, by = null) {
     const incident = this.getIncident(id);
     if (!incident) return null;
     const waiting = incident.steps.map((s) => this.getAlert(s.alertId)).filter((a) => a.status !== "closed");
-    for (const a of waiting) this.triage(a.id, { status: "closed", verdict, note });
+    for (const a of waiting) this.triage(a.id, { status: "closed", verdict, note }, by);
     return waiting;
   }
 
@@ -288,7 +289,7 @@ export class Soc {
   }
 
   /** Applies one triage step: { status, verdict, note }. */
-  triage(id, { status, verdict, note }) {
+  triage(id, { status, verdict, note }, by = null) {
     const alert = this.getAlert(id);
     if (!alert) return null;
     const cleanNote = typeof note === "string" ? note.trim().slice(0, 2_000) : "";
@@ -307,11 +308,11 @@ export class Soc {
       const action = { open: "Reopened", investigating: "Investigation started", closed: `Closed as ${verdict?.replace("_", " ")}` }[status];
       alert.status = status;
       alert.verdict = status === "closed" ? verdict : null;
-      alert.history.push({ at, action });
+      alert.history.push({ at, action, by });
     }
     if (cleanNote) {
-      alert.notes.push({ at, text: cleanNote });
-      alert.history.push({ at, action: "Note added" });
+      alert.notes.push({ at, text: cleanNote, by });
+      alert.history.push({ at, action: "Note added", by });
     }
     return alert;
   }
@@ -322,16 +323,18 @@ export class Soc {
     );
   }
 
-  snapshot() {
+  /** `since` zooms the trend in to a recent start time, for short live drills. */
+  snapshot({ since } = {}) {
     const now = this.now();
     const alerts = this.listAlerts();
     const active = alerts.filter((a) => a.status !== "closed");
     const closed = alerts.filter((a) => a.status === "closed");
 
-    const start = Math.floor(now / TREND_BUCKET_MS) * TREND_BUCKET_MS - (TREND_BUCKETS - 1) * TREND_BUCKET_MS;
-    const trend = Array.from({ length: TREND_BUCKETS }, (_, i) => ({ time: start + i * TREND_BUCKET_MS, count: 0 }));
+    const size = since === undefined ? TREND_BUCKET_MS : Math.max(5_000, Math.ceil((now - since + 1) / TREND_BUCKETS / 5_000) * 5_000);
+    const start = since ?? Math.floor(now / size) * size - (TREND_BUCKETS - 1) * size;
+    const trend = Array.from({ length: TREND_BUCKETS }, (_, i) => ({ time: start + i * size, count: 0 }));
     for (let i = lowerBound(this.events, start); i < this.events.length; i += 1) {
-      const bucket = trend[Math.floor((this.events[i].time - start) / TREND_BUCKET_MS)];
+      const bucket = trend[Math.floor((this.events[i].time - start) / size)];
       if (bucket) bucket.count += 1;
     }
 

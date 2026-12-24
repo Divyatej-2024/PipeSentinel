@@ -48,16 +48,16 @@ const createService = async ({ storage, now = () => Date.now() }) => {
       };
     },
 
-    async triage(id, change) {
-      const alert = soc.triage(id, change);
+    async triage(id, change, by) {
+      const alert = soc.triage(id, change, by);
       if (!alert) return null;
       await persist({ alerts: [alert] });
       changes.emit("change");
       return alert;
     },
 
-    async approve(id, change) {
-      const result = soc.approve(id, change);
+    async approve(id, change, by) {
+      const result = soc.approve(id, change, by);
       if (!result) return null;
       await persist({ alerts: result.alerts, approvals: [result.approval] });
       changes.emit("change");
@@ -72,8 +72,8 @@ const createService = async ({ storage, now = () => Date.now() }) => {
       return approval;
     },
 
-    async closeIncident(id, change) {
-      const alerts = soc.closeIncident(id, change);
+    async closeIncident(id, change, by) {
+      const alerts = soc.closeIncident(id, change, by);
       if (!alerts) return null;
       await persist({ alerts });
       changes.emit("change");

@@ -9,6 +9,8 @@ import { Incidents } from "./components/Incidents.jsx";
 import { ApprovedSources } from "./components/ApprovedSources.jsx";
 import { LogImport } from "./components/LogImport.jsx";
 import { RuleTable } from "./components/RuleTable.jsx";
+import { DrillInvite, DrillPanel } from "./components/Drill.jsx";
+import { Team } from "./components/Team.jsx";
 import { SignIn } from "./components/SignIn.jsx";
 
 const headline = ({ active, urgent }) => {
@@ -24,6 +26,9 @@ export default function App() {
   const [selectedId, setSelectedId] = useState(null);
   const [needsSignIn, setNeedsSignIn] = useState(false);
   const [error, setError] = useState("");
+  const [user, setUser] = useState(null);
+  const [arrival, setArrival] = useState("");
+  const known = useRef({ run: null, ids: new Set() });
   const investigation = useRef(null);
 
   const refresh = useCallback(async () => {
@@ -38,7 +43,8 @@ export default function App() {
   }, [source]);
 
   const connect = useCallback(async () => {
-    const [snapshot, ruleList] = await Promise.all([source.snapshot(), source.rules()]);
+    const [snapshot, ruleList, session] = await Promise.all([source.snapshot(), source.rules(), source.session()]);
+    setUser(session.user);
     setData(snapshot);
     setRules(ruleList);
     setNeedsSignIn(false);
@@ -60,14 +66,27 @@ export default function App() {
   const ready = Boolean(data) && !needsSignIn;
   useEffect(() => (ready ? source.subscribe(refresh) : undefined), [ready, source, refresh]);
 
+  // Alerts that were not there last time are announced and highlighted once.
+  const run = data?.drill?.seed ?? "main";
+  const [fresh, setFresh] = useState(new Set());
+  useEffect(() => {
+    if (!data) return;
+    const first = known.current.run === null || (known.current.run !== run && run === "main");
+    if (known.current.run !== run) known.current = { run, ids: new Set() };
+    const added = data.alerts.filter((a) => !known.current.ids.has(a.id));
+    added.forEach((a) => known.current.ids.add(a.id));
+    if (first || !added.length) return;
+    setFresh(new Set(added.map((a) => a.id)));
+    setArrival(added.length === 1 ? `New alert: ${added[0].name}` : `${added.length} new alerts`);
+  }, [data, run]);
+  // Hold on to the alert being read, so new arrivals never swap it out.
+  useEffect(() => {
+    if (data?.alerts.length && !data.alerts.some((a) => a.id === selectedId)) setSelectedId(data.alerts[0].id);
+  }, [data, selectedId]);
+
   if (needsSignIn) {
     return (
-      <SignIn
-        onSubmit={async (token) => {
-          source.signIn(token);
-          await connect();
-        }}
-      />
+      <SignIn source={source} onDone={connect} />
     );
   }
 
@@ -94,21 +113,34 @@ export default function App() {
     return act(action)(id, change);
   };
 
+  const { drill } = data;
+  const switchTo = (action) => async () => {
+    setSelectedId(null);
+    setArrival("");
+    await action();
+    await refresh();
+    window.scrollTo(0, 0);
+  };
+  const nextWaiting = data.alerts.find((a) => a.status !== "closed" && a.id !== selected?.id);
+
   return (
     <>
       <header className="bar">
         <strong>PipeSentinel</strong>
         {source.kind === "demo" ? (
           <span>
-            Demo with made-up data{" "}
-            <button type="button" onClick={() => { setSelectedId(null); source.reset(); }}>Start again</button>
+            {drill ? "Live drill, made-up data" : <>Demo with made-up data <button type="button" onClick={switchTo(source.reset)}>Start again</button></>}
           </span>
         ) : (
-          <span>Connected to server</span>
+          <span>
+            {user?.name ?? "Connected to server"}
+            {user && user.username !== "local" && <> <button type="button" onClick={async () => { await source.signOut(); setData(null); setNeedsSignIn(true); }}>Sign out</button></>}
+          </span>
         )}
       </header>
       <main className="page">
         {retry}
+        {drill && <DrillPanel key={drill.seed} drill={drill} onStart={switchTo(source.startDrill)} onLeave={switchTo(source.reset)} onSelect={select} />}
         <div className="summary">
           <h1>{headline(data.metrics)}</h1>
           <p>
@@ -116,20 +148,23 @@ export default function App() {
             {data.metrics.closed > 0 && `, ${plural(data.metrics.falsePositives, "false positive")}`}.
           </p>
         </div>
+        <p className="arrival" role="status" key={arrival + data.alerts.length}>{arrival}</p>
+        {source.kind === "demo" && !drill && <DrillInvite level={data.level} onStart={switchTo(source.startDrill)} />}
         <AttackTimeline data={data} selectedId={selected?.id} onSelect={select} />
         <Incidents incidents={data.incidents} selectedId={selected?.id} onSelect={select} onClose={act(source.closeIncident)} getReport={source.incidentReport} />
         <div className="workspace">
-          <AlertQueue alerts={data.alerts} selectedId={selected?.id} onSelect={select} />
+          <AlertQueue key={run} fresh={fresh} alerts={data.alerts} selectedId={selected?.id} onSelect={select} />
           <div ref={investigation} className="investigation-slot">
             {selected ? (
-              <Investigation key={selected.id} alert={selected} rule={rules.find((r) => r.id === selected.ruleId)} related={data.alerts.filter((a) => a.id !== selected.id && a.assets.some((x) => selected.assets.includes(x)))} onTriage={actOnAlert(source.triage)} onApprove={actOnAlert(source.approve)} onSelect={select} getReport={source.report} />
+              <Investigation key={`${run}-${selected.id}`} next={nextWaiting} alert={selected} rule={rules.find((r) => r.id === selected.ruleId)} related={data.alerts.filter((a) => a.id !== selected.id && a.assets.some((x) => selected.assets.includes(x)))} onTriage={actOnAlert(source.triage)} onApprove={actOnAlert(source.approve)} onSelect={select} getReport={source.report} />
             ) : (
-              <p className="empty">Nothing to investigate. Import a log below to check it against the rules.</p>
+              <p className="empty">{drill ? "Quiet so far. Alerts will appear here as the attack starts." : "Nothing to investigate. Import a log below to check it against the rules."}</p>
             )}
           </div>
         </div>
-        <LogImport onImport={source.importLog} onDone={async (result) => { await refresh(); if (result.alertIds.length) setSelectedId(result.alertIds[0]); }} local={source.kind === "demo"} />
+        {!drill && <LogImport onImport={source.importLog} onDone={async (result) => { await refresh(); if (result.alertIds.length) setSelectedId(result.alertIds[0]); }} local={source.kind === "demo"} />}
         <ApprovedSources approvals={data.approvals} onRevoke={act(source.revoke)} />
+        {source.kind === "live" && user && user.username !== "local" && <Team source={source} user={user} />}
         <RuleTable rules={rules} alerts={data.alerts} />
       </main>
     </>

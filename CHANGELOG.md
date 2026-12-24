@@ -1,5 +1,22 @@
 # Changelog
 
+## 2.2.0
+
+### Added
+- Live drills: a newly generated attack plays out in real time, your decisions are marked with reasons, and the level adapts.
+- Analyst accounts with administrator and analyst roles. History, notes and reports show who did what.
+- New alerts are announced and highlighted, and the timeline moves as events arrive. Motion is off for people who ask their device for less.
+- A button to go to the next waiting alert.
+
+### Changed
+- The dashboard now asks for a username and password instead of the analyst token. The token still works for scripts, and creates the first account.
+- One new database table, `soc_users`, is created at start-up. Data from 2.1 is kept.
+
+### Fixed
+- A new alert could replace the one being read.
+- Event bars in the timeline did not line up exactly with the alerts above them.
+- The browser tests failed on GitHub, because the demo preview passed its requests to the server running beside it.
+
 ## 2.1.0
 
 ### Added

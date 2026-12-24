@@ -16,6 +16,12 @@ Open http://localhost:5173. With no server running, the whole console works in t
 
 You can also import your own Linux or Windows log. In demo mode they stay in the browser tab.
 
+## Live drills
+
+Press "Start a level 1 drill" in the demo. An attack plays out over about a minute while alerts arrive. A short briefing gives you the facts, such as the office address or a planned change. Close every alert as a real attack or as harmless, then see which decisions were right and why.
+
+Each drill is generated, so no two are the same. From level 2 there is more harmless noise, from level 3 a second attacker, and from level 4 one that looks like your own scanner. Get 85% right to move up. Below 60%, the level drops. Drills only run in the demo, never on a server with real data.
+
 ## What it detects
 
 | Rule | Fires when | ATT&CK |
@@ -74,6 +80,12 @@ npm start
 
 Open http://localhost:3000. Set `DATABASE_URL` to keep data in PostgreSQL; the tables are created at start-up.
 
+### Accounts
+
+The first time you open the dashboard on a server with an `ANALYST_TOKEN`, it asks for that token and creates the first administrator. Administrators can add accounts, disable them and reset passwords. Every decision and note records who made it.
+
+Passwords are stored as salted scrypt hashes. A sign-in lasts 12 hours, or until the tab closes or the server restarts.
+
 Send an event:
 
 ```sh
@@ -86,23 +98,25 @@ curl -X POST http://localhost:3000/api/ingest \
 | --- | --- | --- |
 | `GET /health` | Open | Is the server and its storage working |
 | `POST /api/ingest` | `x-api-key` | One event, or up to 1,000 in `events` |
-| `GET /api/snapshot` | Analyst token | Counts, alerts and trend |
-| `GET /api/rules` | Analyst token | Rule descriptions |
-| `POST /api/logs` | Analyst token | Import a log as `text/plain` |
-| `GET /api/alerts/:id` | Analyst token | One alert |
-| `PATCH /api/alerts/:id` | Analyst token | Change `status`, `verdict` or add a `note` |
-| `GET /api/alerts/:id/report` | Analyst token | Alert report in Markdown |
-| `POST /api/alerts/:id/approve` | Analyst token | Approve the source, with `reason` and `days` |
-| `DELETE /api/approvals/:id` | Analyst token | End an approval |
-| `GET /api/incidents/:id/report` | Analyst token | Incident report in Markdown |
-| `POST /api/incidents/:id/close` | Analyst token | Close every waiting alert, with `verdict` and `note` |
+| `POST /api/session` | Open, limited per minute | Sign in with `username` and `password` |
+| `GET`, `POST`, `PATCH /api/users` | Administrator | List, add and change accounts |
+| `GET /api/snapshot` | Signed in | Counts, alerts and trend |
+| `GET /api/rules` | Signed in | Rule descriptions |
+| `POST /api/logs` | Signed in | Import a log as `text/plain` |
+| `GET /api/alerts/:id` | Signed in | One alert |
+| `PATCH /api/alerts/:id` | Signed in | Change `status`, `verdict` or add a `note` |
+| `GET /api/alerts/:id/report` | Signed in | Alert report in Markdown |
+| `POST /api/alerts/:id/approve` | Signed in | Approve the source, with `reason` and `days` |
+| `DELETE /api/approvals/:id` | Signed in | End an approval |
+| `GET /api/incidents/:id/report` | Signed in | Incident report in Markdown |
+| `POST /api/incidents/:id/close` | Signed in | Close every waiting alert, with `verdict` and `note` |
 
-The analyst token is sent as `Authorization: Bearer <token>`.
+Send the token from signing in as `Authorization: Bearer <token>`. Scripts can send `ANALYST_TOKEN` instead; its actions are recorded as "API token".
 
 ## Deploy
 
 - **Demo only (Vercel):** use `frontend` as the root directory. No settings are needed.
-- **With a server:** run `npm start` on a host with Node.js, set `NODE_ENV=production`, both secrets and `DATABASE_URL`. The server also serves the built dashboard. To host the dashboard elsewhere, build it with `VITE_API_BASE_URL` and set `CORS_ORIGIN`.
+- **With a server:** run `npm start` on a host with Node.js, set `NODE_ENV=production`, both secrets and `DATABASE_URL`. Use HTTPS, since passwords are sent to it. Set `TRUST_PROXY=1` if the host puts a proxy in front, so sign-in limits apply per visitor. The server also serves the built dashboard. To host the dashboard elsewhere, build it with `VITE_API_BASE_URL` and set `CORS_ORIGIN`.
 
 ## Tests
 
@@ -118,7 +132,7 @@ Set `TEST_DATABASE_URL` to an empty database to include the PostgreSQL test. Git
 
 ## Limits
 
-- All analysts share one token, so the history shows what was done and when, but not by whom.
+- There is no multi-factor sign-in or self-service password reset. An administrator resets forgotten passwords.
 - Run one server at a time. Rule windows are held in memory.
 - It holds the latest 20,000 events and 2,000 alerts. Older rows stay in PostgreSQL but are not shown, and nothing deletes them.
 - Each rule looks at up to 500 recent events per source or asset.

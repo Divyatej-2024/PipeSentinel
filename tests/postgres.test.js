@@ -30,6 +30,13 @@ test("alerts, notes and ids survive a restart", { skip: !databaseUrl && "TEST_DA
   assert.equal(second.getAlert(alerts[0].id).eventCount, 7);
   await second.close();
 
+  const { createAccounts } = require("../server/accounts");
+  const store = await postgresStorage({ databaseUrl });
+  const account = { username: "divya", name: "Divya", password: "correct horse battery", role: "admin" };
+  await (await createAccounts({ storage: store })).create(account);
+  assert.ok(await (await createAccounts({ storage: store })).signIn(account));
+  await store.close();
+
   const third = await open();
   assert.deepEqual(third.snapshot().approvals, []);
   await third.close();

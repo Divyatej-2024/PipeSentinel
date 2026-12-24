@@ -4,6 +4,7 @@ const http = require("node:http");
 const { loadConfig } = require("../server/config");
 const { createService } = require("../server/service");
 const { buildApp } = require("../server/app");
+const { createAccounts } = require("../server/accounts");
 const { memoryStorage } = require("../server/storage/memory");
 
 process.env.LOG_LEVEL = "silent";
@@ -14,7 +15,8 @@ const analyst = { authorization: `Bearer ${TOKEN}` };
 const start = async (t, env = {}) => {
   const config = loadConfig({ INGESTION_API_KEY: KEY, ANALYST_TOKEN: TOKEN, ...env });
   const service = await createService({ storage: memoryStorage() });
-  const server = http.createServer(buildApp({ config, service })).listen(0, "127.0.0.1");
+  const accounts = await createAccounts({ storage: memoryStorage() });
+  const server = http.createServer(buildApp({ config, service, accounts })).listen(0, "127.0.0.1");
   await new Promise((r) => server.once("listening", r));
   t.after(() => server.close());
   const base = `http://127.0.0.1:${server.address().port}`;
@@ -132,4 +134,39 @@ test("incidents and approvals work over the API and need the analyst token", asy
   const remove = () => call(`/api/approvals/${encodeURIComponent(after.approvals[0].id)}`, { method: "DELETE", headers: analyst });
   assert.equal((await remove()).status, 200);
   assert.equal((await remove()).status, 404);
+});
+
+test("accounts over the API: setup, roles, names in the history, and sign-in limits", async (t) => {
+  const call = await start(t, { SIGN_IN_MAX: "5" });
+  const post = (path, json, headers = analyst) => call(path, { method: "POST", json, headers });
+  const password = "correct horse battery";
+  assert.deepEqual(await (await call("/api/session")).json(), { accounts: false, user: null });
+  assert.equal((await post("/api/users", { username: "divya", name: "Divya", password, role: "admin" }, {})).status, 401);
+  assert.equal((await post("/api/users", { username: "divya", name: "Divya", password, role: "admin" })).status, 201);
+  assert.equal((await post("/api/users", { username: "sam", name: "Sam", password })).status, 201);
+
+  const session = await (await post("/api/session", { username: "sam", password }, {})).json();
+  const sam = { authorization: `Bearer ${session.token}` };
+  for (const [method, path] of [["GET", "/api/users"], ["POST", "/api/users"], ["PATCH", "/api/users/sam"]]) {
+    assert.equal((await call(path, { method, headers: sam, ...(method !== "GET" && { json: { role: "admin" } }) })).status, 403, path);
+  }
+
+  await call("/api/ingest", { method: "POST", json: event({ eventType: "malware_download" }), headers: { "x-api-key": KEY } });
+  await call("/api/alerts/1", { method: "PATCH", json: { status: "investigating", note: "On it", by: "Someone else" }, headers: sam });
+  const alert = await (await call("/api/alerts/1", { headers: sam })).json();
+  assert.deepEqual(alert.history.slice(1).map((h) => h.by), ["Sam", "Sam"]);
+
+  assert.equal((await call("/api/session", { method: "DELETE", headers: sam })).status, 204);
+  assert.equal((await call("/api/snapshot", { headers: sam })).status, 401);
+
+  const codes = [];
+  for (let i = 0; i < 5; i += 1) codes.push((await post("/api/session", { username: "sam", password: "guess number one" }, {})).status);
+  assert.deepEqual(codes, [401, 401, 401, 401, 429]);
+});
+
+test("creating a local account turns sign-in on", async (t) => {
+  const call = await start(t, { ANALYST_TOKEN: "", INGESTION_API_KEY: "" });
+  assert.equal((await call("/api/snapshot")).status, 200);
+  assert.equal((await call("/api/users", { method: "POST", json: { username: "me1", name: "Me", password: "correct horse battery", role: "admin" } })).status, 201);
+  assert.equal((await call("/api/snapshot")).status, 401);
 });
